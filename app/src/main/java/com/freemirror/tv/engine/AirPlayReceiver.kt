@@ -88,6 +88,9 @@ class AirPlayReceiver private constructor(context: Context) : NativeBridge.Callb
 
     fun stats(): LongArray? = if (NativeBridge.loaded && running) NativeBridge.nativeGetStats() else null
 
+    /** Audio blocks skipped to catch up, and total silence inserted (ms). */
+    fun audioStats(): Pair<Long, Long> = audio.lateDrops to audio.paddedMs
+
     private fun startInternal() {
         if (running) return
         if (!NativeBridge.loaded) {
@@ -204,7 +207,7 @@ class AirPlayReceiver private constructor(context: Context) : NativeBridge.Callb
         }
     }
 
-    override fun onPcm(bytes: Int) = audio.write(bytes)
+    override fun onPcm(bytes: Int, dueUs: Long) = audio.write(bytes, dueUs)
 
     override fun onVolume(gain: Float) = audio.setGain(gain)
 

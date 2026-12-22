@@ -25,7 +25,7 @@ object NativeBridge {
 
     interface Callbacks {
         fun onEvent(type: Int, a: Int, b: Int, text: String?)
-        fun onPcm(bytes: Int)
+        fun onPcm(bytes: Int, dueUs: Long)
         fun onVolume(gain: Float)
         fun onCoverArt(jpeg: ByteArray)
         fun onMdnsRegister(id: Int, name: String, type: String, port: Int, txt: ByteArray): Boolean
@@ -68,8 +68,8 @@ object NativeBridge {
     }
 
     @JvmStatic
-    fun onNativePcm(bytes: Int) {
-        callbacks?.onPcm(bytes)
+    fun onNativePcm(bytes: Int, dueUs: Long) {
+        callbacks?.onPcm(bytes, dueUs)
     }
 
     @JvmStatic

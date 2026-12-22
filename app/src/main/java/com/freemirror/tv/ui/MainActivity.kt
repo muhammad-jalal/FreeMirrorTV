@@ -207,7 +207,7 @@ class MainActivity : Activity(), AirPlayReceiver.Listener, SurfaceHolder.Callbac
         step3.text = getString(R.string.step3_fmt, name)
         networkInfo.text = networkDescription()
         val q = prefs.quality
-        val latency = if (prefs.lowLatency) "Low-latency mode" else "Smooth mode"
+        val latency = getString(if (prefs.lowLatency) R.string.mode_fast else R.string.mode_smooth)
         qualityInfo.text = "${q.label}  ·  $latency"
     }
 
@@ -266,9 +266,12 @@ class MainActivity : Activity(), AirPlayReceiver.Listener, SurfaceHolder.Callbac
                 val fps = (s[1] - prev[1]) / dt
                 val mbps = (s[4] - prev[4]) * 8 / dt / 1_000_000
                 val codec = if (s[7] == 1L) "H.265" else "H.264"
+                val (audioDrops, audioPadMs) = receiver.audioStats()
+                val mode = getString(if (prefs.lowLatency) R.string.mode_fast else R.string.mode_smooth)
                 stats.text = String.format(
-                    "%s  %dx%d\n%.0f fps  ·  %.1f Mbit/s\ndecode %d ms\nskipped %d  ·  dropped %d",
-                    codec, s[5], s[6], fps, mbps, s[9] / 1000, s[2], s[3]
+                    "%s  %dx%d  ·  %s\n%.0f fps  ·  %.1f Mbit/s\ndelay %d ms  (buffer %d ms)\nvideo skipped %d  ·  dropped %d\naudio skipped %d  ·  gaps %d ms",
+                    codec, s[5], s[6], mode, fps, mbps, s[9] / 1000, s.getOrElse(10) { 0L } / 1000,
+                    s[2], s[3], audioDrops, audioPadMs
                 )
                 stats.visibility = View.VISIBLE
             }
@@ -315,7 +318,10 @@ class MainActivity : Activity(), AirPlayReceiver.Listener, SurfaceHolder.Callbac
             refreshHome()
             buildSettings(1)
         }
-        rows += addRow(getString(R.string.setting_latency), getString(R.string.setting_latency_desc), onOff(prefs.lowLatency)) {
+        rows += addRow(
+            getString(R.string.setting_latency), getString(R.string.setting_latency_desc),
+            getString(if (prefs.lowLatency) R.string.mode_fast else R.string.mode_smooth)
+        ) {
             receiver.setLowLatency(!prefs.lowLatency)
             refreshHome()
             buildSettings(2)

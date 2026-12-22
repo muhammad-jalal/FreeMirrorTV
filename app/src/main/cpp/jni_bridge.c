@@ -19,6 +19,7 @@
 #include "fm_log.h"
 #include "video_decoder.h"
 #include "audio_decoder.h"
+#include "fm_sync.h"
 #include "android_dns_sd/dns_sd.h"
 
 #include "raop.h"
@@ -150,7 +151,7 @@ static void on_video_size(int w, int h) {
     post_event(EV_VIDEO_SIZE, w, h, NULL);
 }
 
-static void on_pcm(const int16_t *pcm, int frames) {
+static void on_pcm(const int16_t *pcm, int frames, int64_t due_us) {
     pthread_mutex_lock(&g_pcm_lock);
     if (g_pcm_addr && frames > 0) {
         jlong bytes = (jlong) frames * 4;
@@ -158,7 +159,7 @@ static void on_pcm(const int16_t *pcm, int frames) {
         memcpy(g_pcm_addr, pcm, (size_t) bytes);
         JNIEnv *env = get_env();
         if (env) {
-            (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_pcm, (jint) bytes);
+            (*env)->CallStaticVoidMethod(env, g_bridge_cls, g_on_pcm, (jint) bytes, (jlong) due_us);
             clear_exception(env);
         }
     }
@@ -199,12 +200,12 @@ static void cb_conn_feedback(void *cls) { (void) cls; }
 
 static void cb_video_process(void *cls, raop_ntp_t *ntp, video_decode_struct *data) {
     (void) cls; (void) ntp;
-    vdec_feed(data->data, data->data_len, data->is_h265, data->ntp_time_remote);
+    vdec_feed(data->data, data->data_len, data->is_h265, fm_ntp_local_to_mono_us(data->ntp_time_local));
 }
 
 static void cb_audio_process(void *cls, raop_ntp_t *ntp, audio_decode_struct *data) {
     (void) cls; (void) ntp;
-    adec_decode(data->data, data->data_len);
+    adec_decode(data->data, data->data_len, fm_ntp_local_to_mono_us(data->ntp_time_local));
 }
 
 static void cb_video_pause(void *cls) { (void) cls; post_event(EV_PAUSED, 0, 0, NULL); }
@@ -520,7 +521,7 @@ JNIEXPORT jboolean JNICALL JNI_FN(nativeInit)(JNIEnv *env, jclass cls) {
     if (!g_bridge_cls) {
         g_bridge_cls = (jclass) (*env)->NewGlobalRef(env, cls);
         g_on_event = (*env)->GetStaticMethodID(env, cls, "onNativeEvent", "(IIILjava/lang/String;)V");
-        g_on_pcm = (*env)->GetStaticMethodID(env, cls, "onNativePcm", "(I)V");
+        g_on_pcm = (*env)->GetStaticMethodID(env, cls, "onNativePcm", "(IJ)V");
         g_on_volume = (*env)->GetStaticMethodID(env, cls, "onNativeVolume", "(F)V");
         g_on_cover = (*env)->GetStaticMethodID(env, cls, "onNativeCoverArt", "([B)V");
         g_on_mdns_reg = (*env)->GetStaticMethodID(env, cls, "onMdnsRegister", "(ILjava/lang/String;Ljava/lang/String;I[B)Z");
@@ -611,9 +612,9 @@ JNIEXPORT jlongArray JNICALL JNI_FN(nativeGetStats)(JNIEnv *env, jclass cls) {
     (void) cls;
     vdec_stats_t s;
     vdec_get_stats(&s);
-    jlong v[10] = { s.frames_in, s.frames_rendered, s.frames_skipped, s.frames_dropped, s.bytes_in,
-                    s.width, s.height, s.is_h265, s.decoder_ok, s.last_decode_latency_us };
-    jlongArray arr = (*env)->NewLongArray(env, 10);
-    if (arr) (*env)->SetLongArrayRegion(env, arr, 0, 10, v);
+    jlong v[11] = { s.frames_in, s.frames_rendered, s.frames_skipped, s.frames_dropped, s.bytes_in,
+                    s.width, s.height, s.is_h265, s.decoder_ok, s.last_decode_latency_us, fm_sync_delay_us() };
+    jlongArray arr = (*env)->NewLongArray(env, 11);
+    if (arr) (*env)->SetLongArrayRegion(env, arr, 0, 11, v);
     return arr;
 }

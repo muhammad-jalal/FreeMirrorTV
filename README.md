@@ -10,8 +10,9 @@ Mirror your iPhone, iPad or Mac to any Android TV, Google TV, or Android TV box.
 - **Built for low lag:**
   - Video is decoded natively in C with the TV's hardware decoder. It goes straight from the network to the decoder, with no Java hop and no frame buffering.
   - Every known low-latency decoder switch is turned on: Android 11 `KEY_LOW_LATENCY`, plus vendor modes for Amlogic, MediaTek, Qualcomm, HiSilicon and Exynos. The decoder also runs at realtime priority and max clock. On chips that reject a setting, the app falls back step by step.
-  - **Low-latency mode** always shows the newest frame. A Wi-Fi hiccup never turns into lasting delay.
-  - The audio queue is capped at about 120 ms, so sound never drifts behind the picture.
+  - **Smooth mode** (default) plays audio and video on the sender's timestamps, with a playout buffer that adapts to your Wi-Fi: as small as possible (typically 100–250 ms), larger only while the network is bursty. Picture and sound stay in sync, and stalls are absorbed instead of turning into pauses.
+  - **Fastest mode** (for games and presentations) shows each frame the instant it's decoded.
+  - Delay never builds up: after a Wi-Fi stall the app catches up automatically, and the buffer can't grow past about 350 ms of jitter.
   - The app holds a Wi-Fi low-latency/high-performance lock, which stops the power-saving stutter common on TV boxes.
 - **4K / H.265** on TVs with a hardware HEVC decoder.
 - Automatic letterboxing for portrait and landscape, and rotation without reconnecting.
@@ -59,12 +60,12 @@ Allow *Install unknown apps* for the app you use to install it.
    **Mac:** Control Center → **Screen Mirroring** → pick the TV.
 4. To stop: stop mirroring on the device, or press **BACK twice** on the TV remote.
 
-Settings (the button on the home screen, or MENU on the remote): TV name, video quality (1080p60 / 1080p30 / 720p60 / 4K H.265), low-latency mode, PIN, performance overlay.
+Settings (the button on the home screen, or MENU on the remote): TV name, video quality (1080p60 / 1080p30 / 720p60 / 4K H.265), playback mode (Smooth / Fastest), PIN, performance overlay.
 
 ## Tips for the lowest lag
 
 - **Ethernet** for the TV is best. Otherwise use **5 GHz Wi-Fi** close to the router.
-- Keep **Low-latency mode** on (the default).
+- For videos and music keep **Smooth** playback mode (the default). Use **Fastest** only for games or presentations.
 - On weak Wi-Fi, choose **1080p · 30 fps**. Lower bitrate means fewer retransmissions and less delay.
 - Disable the TV's own picture "motion smoothing" / MEMC, and use the TV's **Game mode** if it has one. The TV's own processing adds lag that no app can remove.
 
@@ -74,7 +75,7 @@ Settings (the button on the home screen, or MENU on the remote): TV name, video 
 |---|---|
 | TV doesn't appear in Screen Mirroring | Same network for both? Turn off "AP/client isolation" or "guest network" on the router. Some mesh systems block mDNS between bands: try connecting both to the same band. Restart the app. |
 | Connects, then black screen | Some apps (Netflix, Disney+, Apple TV+ and others) block mirroring on purpose (DRM). This is decided by the iPhone, not the TV. |
-| Choppy / delayed | See *Tips for the lowest lag*. Check the performance overlay: a high "dropped" count means network loss. A high "decode" time means the TV's chip is struggling, so pick 1080p30 or 720p. |
+| Choppy / delayed | See *Tips for the lowest lag*. Check the performance overlay: "delay" is the time from the iPhone to the screen and "buffer" is how much jitter the app is absorbing. A buffer that stays above 300 ms means bursty Wi-Fi. A rising "dropped" count means the decoder can't keep up, so pick 1080p30 or 720p. |
 | 4K option skipped | Your TV has no hardware H.265 decoder. 1080p H.264 is used instead. |
 
 ## Known limitations

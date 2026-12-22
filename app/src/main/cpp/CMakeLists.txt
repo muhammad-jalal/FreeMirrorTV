@@ -81,6 +81,7 @@ if(ANDROID)
         jni_bridge.c
         video_decoder.c
         audio_decoder.c
+        fm_sync.c
         alac_wrapper.cpp)
     target_include_directories(freemirror PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(freemirror PRIVATE -O2 -Wall -Wno-unused-parameter)

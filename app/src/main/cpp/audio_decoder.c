@@ -9,6 +9,7 @@
 #include "audio_decoder.h"
 #include "alac_wrapper.h"
 #include "fm_log.h"
+#include "fm_sync.h"
 
 #include <pthread.h>
 #include <stdbool.h>
@@ -100,6 +101,14 @@ void adec_configure(int ct, int spf) {
     pthread_mutex_unlock(&g_lock);
 }
 
+/* Playback deadline for audio with presentation time pts (0 if unknown or implausible). */
+static int64_t due_for(int64_t pts_us) {
+    if (pts_us <= 0) return 0;
+    int64_t now = fm_now_us();
+    if (pts_us - now > 5000000 || now - pts_us > 5000000) return 0;
+    return pts_us + fm_sync_delay_us();
+}
+
 static void drain_aac_locked(void) {
     for (;;) {
         AMediaCodecBufferInfo info;
@@ -109,7 +118,7 @@ static void drain_aac_locked(void) {
             uint8_t *buf = AMediaCodec_getOutputBuffer(g_aac, (size_t) idx, &cap);
             if (buf && info.size > 0 && g_cb) {
                 int frames = info.size / (int) (sizeof(int16_t) * CHANNELS);
-                g_cb((const int16_t *) (buf + info.offset), frames);
+                g_cb((const int16_t *) (buf + info.offset), frames, due_for(info.presentationTimeUs));
             }
             AMediaCodec_releaseOutputBuffer(g_aac, (size_t) idx, false);
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED || idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
@@ -120,12 +129,13 @@ static void drain_aac_locked(void) {
     }
 }
 
-void adec_decode(const uint8_t *data, int len) {
+void adec_decode(const uint8_t *data, int len, int64_t pts_mono_us) {
     if (!data || len <= 0) return;
+    if (pts_mono_us > 0) fm_sync_note_audio(fm_now_us() - pts_mono_us);
     pthread_mutex_lock(&g_lock);
     if (g_ct == 2 && g_alac) {
         int frames = alac_decode(g_alac, data, len, g_pcm, MAX_FRAMES);
-        if (frames > 0 && g_cb) g_cb(g_pcm, frames);
+        if (frames > 0 && g_cb) g_cb(g_pcm, frames, due_for(pts_mono_us));
     } else if (g_aac) {
         ssize_t idx = AMediaCodec_dequeueInputBuffer(g_aac, 10000);
         if (idx >= 0) {
@@ -133,7 +143,8 @@ void adec_decode(const uint8_t *data, int len) {
             uint8_t *buf = AMediaCodec_getInputBuffer(g_aac, (size_t) idx, &cap);
             if (buf && cap >= (size_t) len) {
                 memcpy(buf, data, (size_t) len);
-                AMediaCodec_queueInputBuffer(g_aac, (size_t) idx, 0, (size_t) len, 0, 0);
+                AMediaCodec_queueInputBuffer(g_aac, (size_t) idx, 0, (size_t) len,
+                                             (uint64_t) (pts_mono_us > 0 ? pts_mono_us : 0), 0);
             } else {
                 AMediaCodec_queueInputBuffer(g_aac, (size_t) idx, 0, 0, 0, 0);
             }

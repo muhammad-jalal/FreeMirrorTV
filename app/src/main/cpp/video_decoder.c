@@ -15,6 +15,7 @@
 #define _GNU_SOURCE
 #include "video_decoder.h"
 #include "fm_log.h"
+#include "fm_sync.h"
 
 #include <errno.h>
 #include <pthread.h>
@@ -49,9 +50,16 @@ static atomic_llong s_frames_in, s_frames_rendered, s_frames_skipped, s_frames_d
 static atomic_int s_width, s_height, s_h265, s_ok;
 
 static int64_t now_us(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t) ts.tv_sec * 1000000LL + ts.tv_nsec / 1000;
+    return fm_now_us();
+}
+
+/* Sleep until the monotonic time target_us, waking early if the output thread is being stopped. */
+static void sleep_until(int64_t target_us) {
+    for (;;) {
+        int64_t left = target_us - now_us();
+        if (left <= 0 || !atomic_load(&g_out_run)) return;
+        usleep((useconds_t) (left > 5000 ? 5000 : left));
+    }
 }
 
 /* ---------------------------------------------------------------- */
@@ -139,41 +147,82 @@ static void handle_format_change(AMediaCodec *codec) {
     }
 }
 
+/*
+ * Two presentation modes:
+ *  - Fastest (low latency): every frame is shown the moment it is decoded; if
+ *    several are ready, only the newest is shown.
+ *  - Smooth (default): each frame is shown at its AirPlay timestamp + the shared
+ *    playout delay, so Wi-Fi bursts are evened out and audio stays in sync.
+ * presentationTimeUs carries the frame's sender timestamp on the monotonic clock.
+ */
 static void *output_loop(void *arg) {
     AMediaCodec *codec = (AMediaCodec *) arg;
     while (atomic_load(&g_out_run)) {
         AMediaCodecBufferInfo info;
         ssize_t idx = AMediaCodec_dequeueOutputBuffer(codec, &info, 20000);
-        if (idx >= 0) {
-            if (atomic_load(&g_low_latency)) {
-                /* Show only the newest ready frame. */
-                for (;;) {
-                    AMediaCodecBufferInfo info2;
-                    ssize_t n = AMediaCodec_dequeueOutputBuffer(codec, &info2, 0);
-                    if (n >= 0) {
-                        AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, false);
-                        atomic_fetch_add(&s_frames_skipped, 1);
-                        idx = n;
-                        info = info2;
-                    } else if (n == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
-                        handle_format_change(codec);
-                    } else {
-                        break;
-                    }
+        if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+            handle_format_change(codec);
+            continue;
+        }
+        if (idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER || idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) continue;
+        if (idx < 0) {
+            usleep(5000);
+            continue;
+        }
+        if (info.presentationTimeUs > 0) fm_sync_note_video(now_us() - info.presentationTimeUs);
+
+        if (atomic_load(&g_low_latency)) {
+            /* Fastest: show only the newest ready frame. */
+            for (;;) {
+                AMediaCodecBufferInfo info2;
+                ssize_t n = AMediaCodec_dequeueOutputBuffer(codec, &info2, 0);
+                if (n >= 0) {
+                    AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, false);
+                    atomic_fetch_add(&s_frames_skipped, 1);
+                    idx = n;
+                    info = info2;
+                    if (info.presentationTimeUs > 0) fm_sync_note_video(now_us() - info.presentationTimeUs);
+                } else if (n == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+                    handle_format_change(codec);
+                } else {
+                    break;
                 }
             }
-            bool eos = (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != 0;
-            AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, info.size > 0 || !eos);
-            atomic_fetch_add(&s_frames_rendered, 1);
-            if (info.presentationTimeUs > 0) {
-                atomic_store(&s_latency, now_us() - info.presentationTimeUs);
+        } else if (info.presentationTimeUs > 0) {
+            /* Smooth: wait for this frame's slot on the playout clock. */
+            int64_t due = info.presentationTimeUs + fm_sync_delay_us();
+            int64_t wait = due - now_us();
+            if (wait > 1000000) wait = 0; /* implausible timestamp: show now */
+            if (wait > 0) {
+                sleep_until(now_us() + wait);
+            } else if (wait < -100000) {
+                /* More than 100 ms behind: if a newer frame is ready, skip this one. */
+                AMediaCodecBufferInfo info2;
+                ssize_t n = AMediaCodec_dequeueOutputBuffer(codec, &info2, 0);
+                if (n >= 0) {
+                    AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, false);
+                    atomic_fetch_add(&s_frames_skipped, 1);
+                    idx = n;
+                    info = info2;
+                    if (info.presentationTimeUs > 0) {
+                        fm_sync_note_video(now_us() - info.presentationTimeUs);
+                        int64_t w2 = info.presentationTimeUs + fm_sync_delay_us() - now_us();
+                        if (w2 > 0 && w2 <= 1000000) sleep_until(now_us() + w2);
+                    }
+                } else if (n == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+                    handle_format_change(codec);
+                }
             }
-        } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
-            handle_format_change(codec);
-        } else if (idx == AMEDIACODEC_INFO_TRY_AGAIN_LATER || idx == AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED) {
-            /* nothing */
-        } else {
-            usleep(5000);
+            if (!atomic_load(&g_out_run)) {
+                AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, false);
+                break;
+            }
+        }
+        AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, true);
+        atomic_fetch_add(&s_frames_rendered, 1);
+        if (info.presentationTimeUs > 0) {
+            /* End-to-end delay: sender timestamp -> on screen */
+            atomic_store(&s_latency, now_us() - info.presentationTimeUs);
         }
     }
     return NULL;
@@ -271,7 +320,7 @@ static bool codec_create_locked(void) {
     return false;
 }
 
-static bool queue_locked(const uint8_t *p, int n) {
+static bool queue_locked(const uint8_t *p, int n, int64_t pts_us) {
     for (int attempt = 0; attempt < 4; attempt++) {
         ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 25000);
         if (idx >= 0) {
@@ -284,7 +333,7 @@ static bool queue_locked(const uint8_t *p, int n) {
             }
             memcpy(buf, p, (size_t) n);
             media_status_t st = AMediaCodec_queueInputBuffer(g_codec, (size_t) idx, 0, (size_t) n,
-                                                             (uint64_t) now_us(), 0);
+                                                             (uint64_t) pts_us, 0);
             return st == AMEDIA_OK;
         }
         if (idx != AMEDIACODEC_INFO_TRY_AGAIN_LATER) {
@@ -306,6 +355,7 @@ void vdec_init(vdec_size_cb size_cb) {
 
 void vdec_set_low_latency(bool enabled) {
     atomic_store(&g_low_latency, enabled);
+    fm_sync_set_smooth(!enabled);
 }
 
 void vdec_set_window(struct ANativeWindow *window) {
@@ -334,8 +384,9 @@ void vdec_set_window(struct ANativeWindow *window) {
     pthread_mutex_unlock(&g_lock);
 }
 
-void vdec_feed(const uint8_t *data, int len, bool is_h265, uint64_t pts_ns) {
-    (void) pts_ns;
+void vdec_feed(const uint8_t *data, int len, bool is_h265, int64_t pts_mono_us) {
+    /* Without a usable sender timestamp, fall back to arrival time. */
+    int64_t pts_us = pts_mono_us > 0 ? pts_mono_us : now_us();
     if (!data || len <= 0) return;
     atomic_fetch_add(&s_frames_in, 1);
     atomic_fetch_add(&s_bytes_in, len);
@@ -360,7 +411,7 @@ void vdec_feed(const uint8_t *data, int len, bool is_h265, uint64_t pts_ns) {
     }
     const uint8_t *p = data + params;
     int n = len - params;
-    if (n > 0 && !queue_locked(p, n)) {
+    if (n > 0 && !queue_locked(p, n, pts_us)) {
         atomic_fetch_add(&s_frames_dropped, 1);
     }
     pthread_mutex_unlock(&g_lock);
@@ -369,6 +420,7 @@ void vdec_feed(const uint8_t *data, int len, bool is_h265, uint64_t pts_ns) {
 void vdec_reset(void) {
     pthread_mutex_lock(&g_lock);
     codec_destroy_locked();
+    fm_sync_reset();
     g_csd_len = 0;
     atomic_store(&s_width, 0);
     atomic_store(&s_height, 0);

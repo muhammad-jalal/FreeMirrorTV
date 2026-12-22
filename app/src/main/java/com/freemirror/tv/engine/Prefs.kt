@@ -26,9 +26,10 @@ class Prefs(context: Context) {
             .getOrDefault(Quality.HD_60)
         set(v) = sp.edit().putString("quality", v.name).apply()
 
+    /** false = Smooth mode (default: synced, absorbs Wi-Fi jitter); true = Fastest mode (games, presentations). */
     var lowLatency: Boolean
-        get() = sp.getBoolean("low_latency", true)
-        set(v) = sp.edit().putBoolean("low_latency", v).apply()
+        get() = sp.getBoolean("low_latency_v2", false)
+        set(v) = sp.edit().putBoolean("low_latency_v2", v).apply()
 
     var requirePin: Boolean
         get() = sp.getBoolean("pin", false)

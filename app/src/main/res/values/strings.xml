@@ -13,8 +13,10 @@
     <string name="settings">Settings</string>
     <string name="setting_name">TV name</string>
     <string name="setting_quality">Video quality</string>
-    <string name="setting_latency">Low-latency mode</string>
-    <string name="setting_latency_desc">Always shows the newest frame. Turn off only if motion looks choppy.</string>
+    <string name="setting_latency">Playback mode</string>
+    <string name="setting_latency_desc">Smooth: best for videos and music, sound in sync. Fastest: least delay, for games and presentations.</string>
+    <string name="mode_smooth">Smooth</string>
+    <string name="mode_fast">Fastest</string>
     <string name="setting_pin">Require PIN to connect</string>
     <string name="setting_pin_desc">Shows a 4-digit code on the TV the first time a device connects.</string>
     <string name="setting_stats">Performance overlay</string>
