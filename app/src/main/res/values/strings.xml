@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FreeMirror TV</string>
+    <string name="tagline">Free screen mirroring for iPhone, iPad &amp; Mac</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_ready">Ready to mirror</string>
+    <string name="status_error">Not available</string>
+    <string name="how_title">How to mirror</string>
+    <string name="step1">Connect your iPhone, iPad or Mac to the same Wi-Fi as this TV.</string>
+    <string name="step2">iPhone / iPad: open Control Center and tap Screen Mirroring.\nMac: click Control Center → Screen Mirroring.</string>
+    <string name="step3_fmt">Choose “%1$s”.</string>
+    <string name="tip">Tip: for music and videos, tap the AirPlay icon in the app and pick this TV.</string>
+    <string name="settings">Settings</string>
+    <string name="setting_name">TV name</string>
+    <string name="setting_quality">Video quality</string>
+    <string name="setting_latency">Low-latency mode</string>
+    <string name="setting_latency_desc">Always shows the newest frame. Turn off only if motion looks choppy.</string>
+    <string name="setting_pin">Require PIN to connect</string>
+    <string name="setting_pin_desc">Shows a 4-digit code on the TV the first time a device connects.</string>
+    <string name="setting_stats">Performance overlay</string>
+    <string name="setting_stats_desc">Frame rate, bitrate and decode latency while mirroring.</string>
+    <string name="setting_about">About &amp; open-source licenses</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="pin_title">Enter this code on your device</string>
+    <string name="paused">Paused on the sending device</string>
+    <string name="connecting_fmt">Connecting to %1$s…</string>
+    <string name="press_back_again">Press BACK again to stop mirroring</string>
+    <string name="now_playing">Now playing via AirPlay</string>
+    <string name="hevc_unavailable">This TV has no hardware H.265 decoder; using 1080p.</string>
+    <string name="about_text">FreeMirror TV is free and open-source software (GPL-3.0).\n\nIt is built on:\n• UxPlay AirPlay protocol library (GPL-3.0 / LGPL-2.1), github.com/FDH2/UxPlay\n• libplist (LGPL-2.1), libimobiledevice.org\n• Apple ALAC decoder (Apache-2.0)\n• OpenSSL 1.1.1 (OpenSSL / SSLeay license)\n• llhttp (MIT)\n\nAirPlay, iPhone, iPad and Mac are trademarks of Apple Inc. FreeMirror TV is not affiliated with or endorsed by Apple.</string>
+</resources>
