@@ -36,6 +36,8 @@ void vdec_set_low_latency(bool enabled);
 void vdec_feed(const uint8_t *data, int len, bool is_h265, int64_t pts_mono_us);
 /* Forget the current stream: the decoder is rebuilt on the next parameter sets. */
 void vdec_reset(void);
+/* Count a packet that arrived corrupted (failed decryption) and was not decoded. */
+void vdec_note_invalid(void);
 void vdec_get_stats(vdec_stats_t *out);
 void vdec_shutdown(void);
 

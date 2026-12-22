@@ -200,6 +200,13 @@ static void cb_conn_feedback(void *cls) { (void) cls; }
 
 static void cb_video_process(void *cls, raop_ntp_t *ntp, video_decode_struct *data) {
     (void) cls; (void) ntp;
+    /* UxPlay marks packets it could not decrypt by setting the first byte to 1 (valid Annex-B
+     * data starts with 0). Feeding them to the decoder paints garbled blocks, so skip them,
+     * as UxPlay's own renderer does; the decoder conceals the gap until the next keyframe. */
+    if (data->data_len <= 0 || data->data[0] != 0) {
+        vdec_note_invalid();
+        return;
+    }
     vdec_feed(data->data, data->data_len, data->is_h265, fm_ntp_local_to_mono_us(data->ntp_time_local));
 }
 

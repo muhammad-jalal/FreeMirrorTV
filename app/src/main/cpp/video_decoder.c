@@ -451,6 +451,10 @@ void vdec_reset(void) {
     pthread_mutex_unlock(&g_lock);
 }
 
+void vdec_note_invalid(void) {
+    atomic_fetch_add(&s_frames_dropped, 1);
+}
+
 void vdec_get_stats(vdec_stats_t *out) {
     out->frames_in = atomic_load(&s_frames_in);
     out->frames_rendered = atomic_load(&s_frames_rendered);
