@@ -155,8 +155,12 @@ static void handle_format_change(AMediaCodec *codec) {
  *    playout delay, so Wi-Fi bursts are evened out and audio stays in sync.
  * presentationTimeUs carries the frame's sender timestamp on the monotonic clock.
  */
+#define RELEASE_AHEAD_US 30000
+
 static void *output_loop(void *arg) {
     AMediaCodec *codec = (AMediaCodec *) arg;
+    int64_t dv = 0;       /* video's own, gliding copy of the playout delay */
+    bool dv_set = false;
     while (atomic_load(&g_out_run)) {
         AMediaCodecBufferInfo info;
         ssize_t idx = AMediaCodec_dequeueOutputBuffer(codec, &info, 20000);
@@ -189,34 +193,54 @@ static void *output_loop(void *arg) {
                 }
             }
         } else if (info.presentationTimeUs > 0) {
-            /* Smooth: wait for this frame's slot on the playout clock. */
-            int64_t due = info.presentationTimeUs + fm_sync_delay_us();
-            int64_t wait = due - now_us();
-            if (wait > 1000000) wait = 0; /* implausible timestamp: show now */
-            if (wait > 0) {
-                sleep_until(now_us() + wait);
-            } else if (wait < -100000) {
-                /* More than 100 ms behind: if a newer frame is ready, skip this one. */
+            /* Smooth: present this frame at its slot on the playout clock.
+             * The delay used for video glides towards the shared D (<= 2 ms per frame),
+             * so a change of D never shows up as a visible hold or jump. */
+            int64_t d = fm_sync_delay_us();
+            if (!dv_set) {
+                dv = d;
+                dv_set = true;
+            } else if (d > dv + 2000) {
+                dv += 2000;
+            } else if (d < dv - 2000) {
+                dv -= 2000;
+            } else {
+                dv = d;
+            }
+            int64_t due = info.presentationTimeUs + dv;
+            int64_t lead = due - now_us();
+            if (lead > 1000000) {
+                due = now_us(); /* implausible timestamp: show now */
+                lead = 0;
+            }
+            if (lead < -100000) {
+                /* More than 100 ms behind: if a newer frame is ready, drop this one. */
                 AMediaCodecBufferInfo info2;
                 ssize_t n = AMediaCodec_dequeueOutputBuffer(codec, &info2, 0);
                 if (n >= 0) {
                     AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, false);
                     atomic_fetch_add(&s_frames_skipped, 1);
+                    if (info2.presentationTimeUs > 0) fm_sync_note_video(now_us() - info2.presentationTimeUs);
                     idx = n;
                     info = info2;
-                    if (info.presentationTimeUs > 0) {
-                        fm_sync_note_video(now_us() - info.presentationTimeUs);
-                        int64_t w2 = info.presentationTimeUs + fm_sync_delay_us() - now_us();
-                        if (w2 > 0 && w2 <= 1000000) sleep_until(now_us() + w2);
-                    }
+                    due = info.presentationTimeUs > 0 ? info.presentationTimeUs + dv : now_us();
                 } else if (n == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
                     handle_format_change(codec);
                 }
             }
+            /* Hand the frame to the display ~2 refreshes early, tagged with its exact
+             * presentation time: the compositor then shows it on the right vsync. */
+            sleep_until(due - RELEASE_AHEAD_US);
             if (!atomic_load(&g_out_run)) {
                 AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, false);
                 break;
             }
+            int64_t now = now_us();
+            int64_t present_us = due > now ? due : now;
+            AMediaCodec_releaseOutputBufferAtTime(codec, (size_t) idx, present_us * 1000);
+            atomic_fetch_add(&s_frames_rendered, 1);
+            if (info.presentationTimeUs > 0) atomic_store(&s_latency, present_us - info.presentationTimeUs);
+            continue;
         }
         AMediaCodec_releaseOutputBuffer(codec, (size_t) idx, true);
         atomic_fetch_add(&s_frames_rendered, 1);

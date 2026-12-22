@@ -234,7 +234,8 @@ class AudioRenderer {
         const val SAMPLE_RATE = 44100
         private const val CHUNK_BYTES = 8192
         private const val POOL_SIZE = 512          // ~5 s of AirPlay audio packets
-        private const val LATE_US = 60_000L        // > 60 ms behind -> skip a block
-        private const val EARLY_US = 40_000L       // > 40 ms ahead -> pad with silence
+        // Tolerance band: small changes of the playout delay are absorbed without any audible correction.
+        private const val LATE_US = 70_000L        // > 70 ms behind -> skip a block
+        private const val EARLY_US = 45_000L       // > 45 ms ahead -> pad with silence
     }
 }
